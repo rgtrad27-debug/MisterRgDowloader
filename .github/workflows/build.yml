@@ -30,18 +30,24 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
 
-          downloads = Path("app/src/main/java/com/misterdownload/android/DownloadsFragment.kt")
-          source = downloads.read_text()
-          nested = '    private inner class Adapter : RecyclerView.Adapter<Adapter.VH> {\n        private var rows: List<Row> = emptyList()\n        fun submit(r: List<Row>) { rows = r; notifyDataSetChanged() }\n        class VH(val box: LinearLayout, val name: TextView, val sub: TextView, val bar: ProgressBar, val primary: Button, val more: Button) : RecyclerView.ViewHolder(box)\n'
-          fixed = '    private class VH(val box: LinearLayout, val name: TextView, val sub: TextView, val bar: ProgressBar, val primary: Button, val more: Button) : RecyclerView.ViewHolder(box)\n\n    private inner class Adapter : RecyclerView.Adapter<VH> {\n        private var rows: List<Row> = emptyList()\n        fun submit(r: List<Row>) { rows = r; notifyDataSetChanged() }\n'
-          if nested not in source:
-              raise SystemExit("Expected Adapter/VH declaration not found; refusing to patch an unexpected source file.")
-          downloads.write_text(source.replace(nested, fixed, 1))
+          base = Path("app/src/main/java/com/misterdownload/android")
+          downloads = base / "DownloadsFragment.kt"
+          lines = downloads.read_text().splitlines()
+          adapter_index = next((i for i, line in enumerate(lines) if "private inner class Adapter :" in line), None)
+          if adapter_index is None:
+              raise SystemExit("Adapter declaration not found.")
+          vh_index = next((i for i in range(adapter_index + 1, len(lines)) if lines[i].lstrip().startswith("class VH(")), None)
+          if vh_index is None:
+              raise SystemExit("ViewHolder declaration not found.")
+          vh_line = lines.pop(vh_index).replace("        class VH(", "    private class VH(", 1)
+          lines.insert(adapter_index, vh_line)
+          lines[adapter_index + 1] = lines[adapter_index + 1].replace("RecyclerView.Adapter<Adapter.VH>()", "RecyclerView.Adapter<VH>()", 1)
+          downloads.write_text("\n".join(lines) + "\n")
 
-          engine = Path("app/src/main/java/com/misterdownload/android/Engine.kt")
+          engine = base / "Engine.kt"
           source = engine.read_text()
           if "d.seg[i] += k" not in source:
-              raise SystemExit("Expected segment counter expression not found; refusing to patch an unexpected source file.")
+              raise SystemExit("Segment counter expression not found.")
           engine.write_text(source.replace("d.seg[i] += k", "d.seg[i] += k.toLong()", 1))
           PY
 
