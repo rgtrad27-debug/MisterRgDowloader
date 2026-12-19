@@ -25,6 +25,26 @@ jobs:
           test -f MisterDownload_Android_Projeto.zip
           unzip -o MisterDownload_Android_Projeto.zip -x ".github/workflows/build.yml" -d .
 
+      - name: Apply Kotlin compilation fixes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          downloads = Path("app/src/main/java/com/misterdownload/android/DownloadsFragment.kt")
+          source = downloads.read_text()
+          nested = '    private inner class Adapter : RecyclerView.Adapter<Adapter.VH> {\n        private var rows: List<Row> = emptyList()\n        fun submit(r: List<Row>) { rows = r; notifyDataSetChanged() }\n        class VH(val box: LinearLayout, val name: TextView, val sub: TextView, val bar: ProgressBar, val primary: Button, val more: Button) : RecyclerView.ViewHolder(box)\n'
+          fixed = '    private class VH(val box: LinearLayout, val name: TextView, val sub: TextView, val bar: ProgressBar, val primary: Button, val more: Button) : RecyclerView.ViewHolder(box)\n\n    private inner class Adapter : RecyclerView.Adapter<VH> {\n        private var rows: List<Row> = emptyList()\n        fun submit(r: List<Row>) { rows = r; notifyDataSetChanged() }\n'
+          if nested not in source:
+              raise SystemExit("Expected Adapter/VH declaration not found; refusing to patch an unexpected source file.")
+          downloads.write_text(source.replace(nested, fixed, 1))
+
+          engine = Path("app/src/main/java/com/misterdownload/android/Engine.kt")
+          source = engine.read_text()
+          if "d.seg[i] += k" not in source:
+              raise SystemExit("Expected segment counter expression not found; refusing to patch an unexpected source file.")
+          engine.write_text(source.replace("d.seg[i] += k", "d.seg[i] += k.toLong()", 1))
+          PY
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
@@ -58,7 +78,6 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
-
 
       - name: Publish build diagnostics
         if: always()
