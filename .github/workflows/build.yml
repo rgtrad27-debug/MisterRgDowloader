@@ -220,7 +220,7 @@ jobs:
           if old_video in source:
               source = source.replace(old_video, new_video, 1)
               source = source.replace("import kotlinx.coroutines.launch", "import kotlinx.coroutines.Dispatchers\nimport kotlinx.coroutines.launch\nimport kotlinx.coroutines.withContext", 1)
-          elif "val manifests = media.filter { it.kind == \\"hls\\" || it.kind == \\"dash\\" }" not in source:
+          elif "val manifests = media.filter" not in source:
               raise SystemExit("Could not locate the video lookup fallback in BrowserFragment.kt")
           browser.write_text(source)
 
