@@ -196,11 +196,126 @@ jobs:
               raise SystemExit("Could not patch automatic best-quality download branch.")
           browser.write_text(source)
 
+          # Detect embedded players and segmented media inside WebView frames.
+          browser = base / "BrowserFragment.kt"
+          source = browser.read_text()
+          bridge_marker = '        @JavascriptInterface fun video(page: String, src: String, time: Double, title: String, menu: Boolean) {'
+          bridge_add = """        @JavascriptInterface fun embed(page: String, title: String) {
+                      ui { onVideo(page, "", 0.0, title, true) }
+                  }
+
+                  @JavascriptInterface fun media(page: String, url: String, title: String) {
+                      val kind = Sniffer.kindOf(url) ?: return
+                      if (kind == "sub") return
+                      ui {
+                          if (media.none { it.url == url }) {
+                              val item = MediaItem(url, kind, page)
+                              media.add(item)
+                              Thread { Sniffer.probe(item, page, uaString, cookies(url)) }.start()
+                              badge()
+                          }
+                      }
+                  }
+
+          """
+          if "fun embed(page: String, title: String)" not in source:
+              if bridge_marker not in source:
+                  raise SystemExit("Could not find BrowserFragment Bridge insertion point.")
+              source = source.replace(bridge_marker, bridge_add + bridge_marker, 1)
+              browser.write_text(source)
+
+          # Recognize HLS/DASH manifests even when the extension is hidden in the query string.
+          media_file = base / "Media.kt"
+          source = media_file.read_text()
+          old_kind = """        return when {
+                      ext == "m3u8" -> "hls"
+                      ext == "mpd" -> "dash"
+                      ext in VIDEO -> "video"
+                      ext in AUDIO -> "audio"
+                      ext == "vtt" || ext == "srt" -> "sub"
+                      Regex("[?&]mime=video").containsMatchIn(url) -> "video"
+                      Regex("[?&]mime=audio").containsMatchIn(url) -> "audio"
+                      else -> null
+                  }"""
+          new_kind = """        val lower = url.lowercase()
+                  return when {
+                      ext == "m3u8" || lower.contains(".m3u8") || lower.contains("format=m3u8") ||
+                          lower.contains("mpegurl") -> "hls"
+                      ext == "mpd" || lower.contains(".mpd") || lower.contains("dash+xml") -> "dash"
+                      ext in VIDEO || lower.contains("mime=video") || lower.contains("content_type=video") -> "video"
+                      ext in AUDIO || lower.contains("mime=audio") || lower.contains("content_type=audio") -> "audio"
+                      ext == "vtt" || ext == "srt" -> "sub"
+                      else -> null
+                  }"""
+          if old_kind in source:
+              source = source.replace(old_kind, new_kind, 1)
+          elif "lower.contains(\"format=m3u8\")" not in source:
+              raise SystemExit("Could not find Sniffer.kindOf block.")
+          media_file.write_text(source)
+
+          # Scan actual media resources and offer an inspection button inside embedded frames.
+          js_file = Path("app/src/main/assets/mdm.js")
+          source = js_file.read_text()
+          js_marker = "})();"
+          js_add = r'''
+            // Capture segmented streams whose URLs are discovered only after playback starts.
+            var seenMedia = {};
+            function scanMedia() {
+              var found = [];
+              try {
+                document.querySelectorAll("video, audio, source").forEach(function (el) {
+                  var u = el.currentSrc || el.src || el.getAttribute("src") || "";
+                  if (u && /^https?:/i.test(u)) found.push(u);
+                });
+                performance.getEntriesByType("resource").forEach(function (entry) {
+                  var u = entry.name || "";
+                  if (/\.m3u8(?:[?#]|$)|\.mpd(?:[?#]|$)|format=m3u8|mpegurl|dash\+xml/i.test(u)) found.push(u);
+                });
+              } catch (e) {}
+              found.forEach(function (u) {
+                if (seenMedia[u]) return;
+                seenMedia[u] = 1;
+                try { MDM.media(location.href, u, document.title || ""); } catch (e) {}
+              });
+            }
+            // Cross-origin player frames get their own inspection control. The app then
+            // asks yt-dlp to inspect the frame URL, using the frame's own page as referer.
+            if (window.top !== window) {
+              var inspectFrame = document.createElement("button");
+              inspectFrame.textContent = "Mister RG · Detect player";
+              inspectFrame.style.cssText = "all:initial;position:fixed;z-index:2147483647;right:8px;bottom:8px;padding:9px 12px;border-radius:18px;background:#1565c0;color:#fff;font:600 12px system-ui,sans-serif;box-shadow:0 2px 8px #0008;cursor:pointer";
+              inspectFrame.addEventListener("click", function (e) {
+                e.preventDefault(); e.stopPropagation();
+                try { MDM.embed(location.href, document.title || "Embedded player"); } catch (x) {}
+              });
+              document.documentElement.appendChild(inspectFrame);
+            }
+            scanMedia();
+            setInterval(scanMedia, 1500);
+          '''
+          if "Mister RG · Detect player" not in source:
+              if not source.rstrip().endswith(js_marker):
+                  raise SystemExit("Could not find mdm.js closing point.")
+              source = source.rstrip()[:-len(js_marker)] + js_add + "\n})();\n"
+              js_file.write_text(source)
+
+          # Media discovered inside a frame must retain that frame URL as its Referer.
+          sheets_file = base / "Sheets.kt"
+          source = sheets_file.read_text()
+          source = source.replace('val ck = f.cookies(m.url) ?: f.cookies(url)',
+                                  'val mediaPage = m.page ?: url\n                val ck = f.cookies(m.url) ?: f.cookies(mediaPage)', 1)
+          source = source.replace('Send.go(ctx, Engine.Req(m.url, referer = url, ua = f.ua(), cookies = ck, name = f.mediaName(m.url, f.pageTitle, m.kind)))',
+                                  'Send.go(ctx, Engine.Req(m.url, referer = mediaPage, ua = f.ua(), cookies = ck, name = f.mediaName(m.url, f.pageTitle, m.kind)))', 1)
+          source = source.replace('Send.go(ctx, Engine.Req(m.url, referer = url, ua = f.ua(), cookies = ck, kind = "ytdlp", fmt = "bv*+ba/b", name = f.mediaName(m.url, f.pageTitle, m.kind)))',
+                                  'Send.go(ctx, Engine.Req(m.url, referer = mediaPage, ua = f.ua(), cookies = ck, kind = "ytdlp", fmt = "bv*+ba/b", name = f.mediaName(m.url, f.pageTitle, m.kind)))', 1)
+          sheets_file.write_text(source)
+
+          # Version this embedded-player/media-discovery fix.
           # Version the behavior change separately from the recovery build.
           gradle = Path("app/build.gradle.kts")
           s = gradle.read_text()
-          s = s.replace("versionCode = 3", "versionCode = 4", 1)
-          s = s.replace('versionName = "0.8.1-android"', 'versionName = "0.8.2-android"', 1)
+          s = s.replace("versionCode = 3", "versionCode = 5", 1)
+          s = s.replace('versionName = "0.8.1-android"', 'versionName = "0.8.3-android"', 1)
           gradle.write_text(s)
 
           readme = Path("README.md")
