@@ -292,7 +292,7 @@ object Engine {
                                 if (k < 0) break
                                 ch.write(ByteBuffer.wrap(buf, 0, k), pos)
                                 pos += k
-                                d.seg[i] += k
+                                d.seg[i] = d.seg[i] + k.toLong()
                                 d.done = d.seg.sum()
                             }
                         }
