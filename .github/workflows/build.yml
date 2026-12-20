@@ -172,32 +172,28 @@ jobs:
           # Direct media URLs must ask before downloading; never start automatically.
           browser = base / "BrowserFragment.kt"
           source = browser.read_text()
-          old_direct = """        if (!menu && (kind == "video" || kind == "audio")) {   // a plain file: straight to the engine
-                    Send.go(ctx, Engine.Req(src, referer = page, ua = uaString, cookies = cookies(src) ?: ck, name = mediaName(src, title, kind)))
-                    return
-                }"""
-          new_direct = """        if (!menu && (kind == "video" || kind == "audio")) {
-                    val isVideo = kind == "video"
-                    val action = if (isVideo) t("Download original video", "Baixar vídeo original") else t("Download original audio", "Baixar áudio original")
-                    AlertDialog.Builder(ctx)
-                        .setTitle(if (isVideo) t("Video detected", "Vídeo identificado") else t("Audio detected", "Áudio identificado"))
-                        .setMessage(t("Choose whether to download the original file. No conversion to MP3 will be started automatically.", "Escolha se deseja baixar o arquivo original. Nenhuma conversão para MP3 será iniciada automaticamente."))
-                        .setPositiveButton(action) { _, _ ->
-                            Send.go(ctx, Engine.Req(src, referer = page, ua = uaString, cookies = cookies(src) ?: ck, name = mediaName(src, title, kind)))
-                        }
-                        .setNegativeButton(t("Cancel", "Cancelar"), null)
-                        .show()
-                    return
-                }"""
-          if old_direct not in source:
-              raise SystemExit("Could not find direct media auto-download block in BrowserFragment.kt")
-          source = source.replace(old_direct, new_direct, 1)
-          old_auto = """                    menu -> VideoSheet.show(this@BrowserFragment, lk, page, time)
-                    else -> VideoSheet.best(lk)?.let { VideoSheet.start(ctx, this@BrowserFragment, lk, it, page, null, null) }"""
-          new_auto = """                    else -> VideoSheet.show(this@BrowserFragment, lk, page, time)"""
-          if old_auto not in source:
-              raise SystemExit("Could not find automatic best-quality download branch in BrowserFragment.kt")
-          source = source.replace(old_auto, new_auto, 1)
+          import re
+          direct_pattern = r'        if \(!menu && \(kind == "video" \|\| kind == "audio"\)\) \{[^\n]*\n.*?^        \}'
+          direct_replacement = """        if (!menu && (kind == "video" || kind == "audio")) {
+                      val isVideo = kind == "video"
+                      val action = if (isVideo) t("Download original video", "Baixar vídeo original") else t("Download original audio", "Baixar áudio original")
+                      AlertDialog.Builder(ctx)
+                          .setTitle(if (isVideo) t("Video detected", "Vídeo identificado") else t("Audio detected", "Áudio identificado"))
+                          .setMessage(t("Choose whether to download the original file. No conversion to MP3 will be started automatically.", "Escolha se deseja baixar o arquivo original. Nenhuma conversão para MP3 será iniciada automaticamente."))
+                          .setPositiveButton(action) { _, _ ->
+                              Send.go(ctx, Engine.Req(src, referer = page, ua = uaString, cookies = cookies(src) ?: ck, name = mediaName(src, title, kind)))
+                          }
+                          .setNegativeButton(t("Cancel", "Cancelar"), null)
+                          .show()
+                      return
+                  }"""
+          source, direct_count = re.subn(direct_pattern, direct_replacement, source, count=1, flags=re.S | re.M)
+          if direct_count != 1:
+              raise SystemExit("Could not patch direct media auto-download block.")
+          auto_pattern = r'^\s*menu -> VideoSheet\.show\(this@BrowserFragment, lk, page, time\)\n\s*else -> VideoSheet\.best\(lk\)\?\.let \{ VideoSheet\.start\(ctx, this@BrowserFragment, lk, it, page, null, null\) \}'
+          source, auto_count = re.subn(auto_pattern, '                    else -> VideoSheet.show(this@BrowserFragment, lk, page, time)', source, count=1, flags=re.M)
+          if auto_count != 1:
+              raise SystemExit("Could not patch automatic best-quality download branch.")
           browser.write_text(source)
 
           # Version the behavior change separately from the recovery build.
