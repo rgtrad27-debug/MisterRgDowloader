@@ -121,7 +121,7 @@ jobs:
           vh_line = lines.pop(vh_index).replace("        class VH(", "    private class VH(", 1)
           lines.insert(adapter_index, vh_line)
           lines[adapter_index + 1] = lines[adapter_index + 1].replace("RecyclerView.Adapter<Adapter.VH>()", "RecyclerView.Adapter<VH>()", 1)
-          downloads.write_text("\\n".join(lines) + "\\n")
+          downloads.write_text("\n".join(lines) + "\n")
 
           # Publish a reproducible source archive alongside the APK.
           source_zip = Path("Mister-RG-Downloader_Android_Projeto.zip")
