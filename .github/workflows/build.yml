@@ -59,29 +59,9 @@ jobs:
           s = s.replace("youtubedl-android:ffmpeg:0.17.4", "youtubedl-android:ffmpeg:0.18.1")
           gradle.write_text(s)
 
-          # Prefer the exact format IDs returned by yt-dlp. Generic height/codec
-          # selectors can resolve to unavailable formats and make quality choices fail.
-          media = base / "Media.kt"
-          source = media.read_text()
-          old = '''        // video lines: one per height and codec
-          val groups = fs.filter { it.v != "none" && it.v.isNotEmpty() && it.h > 0 }.groupBy { Pair(it.h, it.v.substringBefore('.')) }
-          for ((key, list) in groups.entries.sortedWith(compareBy<Map.Entry<Pair<Int, String>, List<VF>>>({ -it.key.first }, { it.key.second }))) {
-              val (h, prefix) = key
-              val fam = family(prefix)
-              val vSize = list.maxOf { it.size }
-              val muxed = list.any { it.a != "none" }
-              val total = if (muxed) vSize else vSize + (bestAudio?.size ?: 0)
-              val compat = prefix.startsWith("avc1") || prefix.startsWith("h264")
-              val sel = if (compat)
-                  "bv*[height=$h][vcodec^=$prefix]+ba[ext=m4a]/bv*[height=$h][vcodec^=$prefix]+ba/b[height=$h][vcodec^=$prefix]"
-              else "bv*[height=$h][vcodec^=$prefix]+ba/b[height=$h][vcodec^=$prefix]"
-              val merge = if (compat) "mp4" else "mkv"
-              choices += Choice("${h}p", sel, false, false, merge.uppercase(), fam, total, compat, h, JSONObject().put("merge", merge))
-              choices += Choice("${h}p", "bv[height=$h][vcodec^=$prefix]/bv*[height=$h][vcodec^=$prefix]", false, true,
-                  list.first().ext.uppercase(), fam, vSize, false, h)
-          }
-          '''
-          new = '''        // One entry per resolution/codec. Use the exact format IDs yt-dlp reported.
+          # Prefer exact yt-dlp format IDs over reconstructed height/codec selectors.
+          import re
+          new_quality_block = """// One entry per resolution/codec. Use the exact format IDs yt-dlp reported.
           val groups = fs.filter { it.v != "none" && it.v.isNotEmpty() && it.h > 0 }
               .groupBy { Pair(it.h, it.v.substringBefore('.')) }
           for ((key, list) in groups.entries.sortedWith(compareBy<Map.Entry<Pair<Int, String>, List<VF>>>({ -it.key.first }, { it.key.second }))) {
@@ -105,23 +85,20 @@ jobs:
               if (videoOnly != null) choices += Choice("${h}p", videoOnly.id, false, true,
                   videoOnly.ext.uppercase(), fam, videoOnly.size, false, h)
           }
-          '''
-          if old not in source:
+          """
+          pattern = r"        // video lines: one per height and codec\\n.*?        }\\n"
+          patched, count = re.subn(pattern, "        " + new_quality_block.replace("\\n", "\\n        ").rstrip() + "\\n", source, count=1, flags=re.S)
+          if count != 1:
               raise SystemExit("Expected video quality parser block not found; refusing to patch an unknown source.")
-          media.write_text(source.replace(old, new, 1))
+          media.write_text(patched)
 
           # More resilient yt-dlp extraction and fragmented-stream retries.
           engine = base / "Engine.kt"
           source = engine.read_text()
           source = source.replace('Environment.DIRECTORY_DOWNLOADS + "/MisterRGDownloader"',
                                   'Environment.DIRECTORY_DOWNLOADS + "/Mister RG Downloader"')
-          source = source.replace('''          req.addOption("--newline")
-                  req.addOption("--no-mtime")''',
-                                  '''          req.addOption("--newline")
-                  req.addOption("--no-mtime")
-                  req.addOption("--no-warnings")
-                  req.addOption("--extractor-retries", "3")
-                  req.addOption("--fragment-retries", "5")''')
+          source = source.replace('        req.addOption("--no-mtime")',
+                                  '        req.addOption("--no-mtime")\\n        req.addOption("--no-warnings")\\n        req.addOption("--extractor-retries", "3")\\n        req.addOption("--fragment-retries", "5")')
           if "d.seg[i] += k" in source:
               source = source.replace("d.seg[i] += k", "d.seg[i] += k.toLong()", 1)
           engine.write_text(source)
