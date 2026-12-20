@@ -143,7 +143,7 @@ jobs:
           sheets = base / "Sheets.kt"
           source = sheets.read_text()
           old_tabs = """        tabs.addView(ctx.button(t("Video", "Vídeo")) { audioTab = false; render() }, lp(0, weight = 1f))
-        tabs.addView(ctx.button(t("Audio", "Áudio")) { audioTab = true; render() }, lp(0, weight = 1f))"""
+                  tabs.addView(ctx.button(t("Audio", "Áudio")) { audioTab = true; render() }, lp(0, weight = 1f))"""
           new_tabs = """        tabs.addView(ctx.button(t("Video", "Vídeo")) {
             audioTab = false
             typeF = ""; codecF = ""; silentOnly = false
