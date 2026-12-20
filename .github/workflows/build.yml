@@ -57,6 +57,8 @@ jobs:
           s = s.replace('versionName = "0.6.0-android"', 'versionName = "0.7.0-android"')
           s = s.replace("youtubedl-android:library:0.17.4", "youtubedl-android:library:0.18.1")
           s = s.replace("youtubedl-android:ffmpeg:0.17.4", "youtubedl-android:ffmpeg:0.18.1")
+          s = s.replace("versionCode = 2", "versionCode = 3")
+          s = s.replace('versionName = "0.7.0-android"', 'versionName = "0.8.0-android"')
           gradle.write_text(s)
 
           # Prefer exact yt-dlp format IDs over reconstructed height/codec selectors.
@@ -106,6 +108,57 @@ jobs:
           if "d.seg[i] += k" in source:
               source = source.replace("d.seg[i] += k", "d.seg[i] += k.toLong()", 1)
           engine.write_text(source)
+
+          # Refresh yt-dlp weekly so YouTube extractor/signature changes do not
+          # leave the bundled version returning HTTP 403 indefinitely.
+          core = base / "Core.kt"
+          source = core.read_text()
+          old_init = """                YoutubeDL.getInstance().init(this)
+                FFmpeg.getInstance().init(this)
+                Engine.ytReady = true"""
+          new_init = """                val yt = YoutubeDL.getInstance()
+                yt.init(this)
+                val updatePrefs = getSharedPreferences("mdm_engine", Context.MODE_PRIVATE)
+                val lastCheck = updatePrefs.getLong("yt_dlp_update_check", 0L)
+                val week = 7L * 24L * 60L * 60L * 1000L
+                if (System.currentTimeMillis() - lastCheck >= week) {
+                    try {
+                        yt.updateYoutubeDL(this, YoutubeDL.UpdateChannel._STABLE)
+                    } catch (_: Exception) {
+                        // Offline? Continue with the bundled extractor.
+                    } finally {
+                        updatePrefs.edit().putLong("yt_dlp_update_check", System.currentTimeMillis()).apply()
+                    }
+                }
+                FFmpeg.getInstance().init(this)
+                Engine.ytReady = true"""
+          if old_init in source:
+              source = source.replace(old_init, new_init, 1)
+          elif "yt.updateYoutubeDL(this, YoutubeDL.UpdateChannel._STABLE)" not in source:
+              raise SystemExit("Could not find video engine initialization block in Core.kt")
+          core.write_text(source)
+
+          # Clear video filters when switching to audio, otherwise the old video
+          # codec/container filter can hide every audio choice including MP3.
+          sheets = base / "Sheets.kt"
+          source = sheets.read_text()
+          old_tabs = """        tabs.addView(ctx.button(t("Video", "Vídeo")) { audioTab = false; render() }, lp(0, weight = 1f))
+        tabs.addView(ctx.button(t("Audio", "Áudio")) { audioTab = true; render() }, lp(0, weight = 1f))"""
+          new_tabs = """        tabs.addView(ctx.button(t("Video", "Vídeo")) {
+            audioTab = false
+            typeF = ""; codecF = ""; silentOnly = false
+            render()
+        }, lp(0, weight = 1f))
+        tabs.addView(ctx.button(t("Audio", "Áudio")) {
+            audioTab = true
+            typeF = ""; codecF = ""; silentOnly = false
+            render()
+        }, lp(0, weight = 1f))"""
+          if old_tabs in source:
+              source = source.replace(old_tabs, new_tabs, 1)
+          elif "typeF = \"\"; codecF = \"\"; silentOnly = false" not in source:
+              raise SystemExit("Could not find video/audio tab controls in Sheets.kt")
+          sheets.write_text(source)
 
           readme = Path("README.md")
           if readme.exists():
