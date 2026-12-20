@@ -113,29 +113,29 @@ jobs:
           # leave the bundled version returning HTTP 403 indefinitely.
           core = base / "Core.kt"
           source = core.read_text()
-          old_init = """                YoutubeDL.getInstance().init(this)
-                FFmpeg.getInstance().init(this)
-                Engine.ytReady = true"""
-          new_init = """                val yt = YoutubeDL.getInstance()
-                yt.init(this)
-                val updatePrefs = getSharedPreferences("mdm_engine", Context.MODE_PRIVATE)
-                val lastCheck = updatePrefs.getLong("yt_dlp_update_check", 0L)
-                val week = 7L * 24L * 60L * 60L * 1000L
-                if (System.currentTimeMillis() - lastCheck >= week) {
-                    try {
-                        yt.updateYoutubeDL(this, YoutubeDL.UpdateChannel._STABLE)
-                    } catch (_: Exception) {
-                        // Offline? Continue with the bundled extractor.
-                    } finally {
-                        updatePrefs.edit().putLong("yt_dlp_update_check", System.currentTimeMillis()).apply()
+          init_line = "                YoutubeDL.getInstance().init(this)"
+          if "yt.updateYoutubeDL(this, YoutubeDL.UpdateChannel._STABLE)" not in source:
+              update_code = """
+                try {
+                    val updatePrefs = getSharedPreferences("mdm_engine", Context.MODE_PRIVATE)
+                    val lastCheck = updatePrefs.getLong("yt_dlp_update_check", 0L)
+                    val week = 7L * 24L * 60L * 60L * 1000L
+                    if (System.currentTimeMillis() - lastCheck >= week) {
+                        try {
+                            YoutubeDL.getInstance().updateYoutubeDL(this, YoutubeDL.UpdateChannel._STABLE)
+                        } catch (_: Exception) {
+                            // Offline? Continue with the bundled extractor.
+                        } finally {
+                            updatePrefs.edit().putLong("yt_dlp_update_check", System.currentTimeMillis()).apply()
+                        }
                     }
+                } catch (_: Exception) {
+                    // An update failure must not prevent the bundled engine from starting.
                 }
-                FFmpeg.getInstance().init(this)
-                Engine.ytReady = true"""
-          if old_init in source:
-              source = source.replace(old_init, new_init, 1)
-          elif "yt.updateYoutubeDL(this, YoutubeDL.UpdateChannel._STABLE)" not in source:
-              raise SystemExit("Could not find video engine initialization block in Core.kt")
+          """
+              if init_line not in source:
+                  raise SystemExit("Could not find YoutubeDL initialization in Core.kt")
+              source = source.replace(init_line, init_line + update_code, 1)
           core.write_text(source)
 
           # Clear video filters when switching to audio, otherwise the old video
