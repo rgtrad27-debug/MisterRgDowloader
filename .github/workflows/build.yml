@@ -153,7 +153,7 @@ jobs:
             audioTab = true
             typeF = ""; codecF = ""; silentOnly = false
             render()
-        }, lp(0, weight = 1f))"""
+                  }, lp(0, weight = 1f))"""
           if old_tabs in source:
               source = source.replace(old_tabs, new_tabs, 1)
           elif "typeF = \"\"; codecF = \"\"; silentOnly = false" not in source:
