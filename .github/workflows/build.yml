@@ -160,6 +160,53 @@ jobs:
               raise SystemExit("Could not find video/audio tab controls in Sheets.kt")
           sheets.write_text(source)
 
+          # Never let an audio-only extraction become the automatic "best video".
+          video_sheet = base / "Sheets.kt"
+          source = video_sheet.read_text()
+          old_best = "        if (vs.isEmpty()) return lk.choices.firstOrNull()"
+          if old_best not in source:
+              raise SystemExit("Could not find VideoSheet.best fallback; refusing unsafe automatic audio selection.")
+          source = source.replace(old_best, "        if (vs.isEmpty()) return null", 1)
+          video_sheet.write_text(source)
+
+          # Direct media URLs must ask before downloading; never start automatically.
+          browser = base / "BrowserFragment.kt"
+          source = browser.read_text()
+          old_direct = """        if (!menu && (kind == "video" || kind == "audio")) {   // a plain file: straight to the engine
+                    Send.go(ctx, Engine.Req(src, referer = page, ua = uaString, cookies = cookies(src) ?: ck, name = mediaName(src, title, kind)))
+                    return
+                }"""
+          new_direct = """        if (!menu && (kind == "video" || kind == "audio")) {
+                    val isVideo = kind == "video"
+                    val action = if (isVideo) t("Download original video", "Baixar vídeo original") else t("Download original audio", "Baixar áudio original")
+                    AlertDialog.Builder(ctx)
+                        .setTitle(if (isVideo) t("Video detected", "Vídeo identificado") else t("Audio detected", "Áudio identificado"))
+                        .setMessage(t("Choose whether to download the original file. No conversion to MP3 will be started automatically.", "Escolha se deseja baixar o arquivo original. Nenhuma conversão para MP3 será iniciada automaticamente."))
+                        .setPositiveButton(action) { _, _ ->
+                            Send.go(ctx, Engine.Req(src, referer = page, ua = uaString, cookies = cookies(src) ?: ck, name = mediaName(src, title, kind)))
+                        }
+                        .setNegativeButton(t("Cancel", "Cancelar"), null)
+                        .show()
+                    return
+                }"""
+          if old_direct not in source:
+              raise SystemExit("Could not find direct media auto-download block in BrowserFragment.kt")
+          source = source.replace(old_direct, new_direct, 1)
+          old_auto = """                    menu -> VideoSheet.show(this@BrowserFragment, lk, page, time)
+                    else -> VideoSheet.best(lk)?.let { VideoSheet.start(ctx, this@BrowserFragment, lk, it, page, null, null) }"""
+          new_auto = """                    else -> VideoSheet.show(this@BrowserFragment, lk, page, time)"""
+          if old_auto not in source:
+              raise SystemExit("Could not find automatic best-quality download branch in BrowserFragment.kt")
+          source = source.replace(old_auto, new_auto, 1)
+          browser.write_text(source)
+
+          # Version the behavior change separately from the recovery build.
+          gradle = Path("app/build.gradle.kts")
+          s = gradle.read_text()
+          s = s.replace("versionCode = 3", "versionCode = 4", 1)
+          s = s.replace('versionName = "0.8.1-android"', 'versionName = "0.8.2-android"', 1)
+          gradle.write_text(s)
+
           readme = Path("README.md")
           if readme.exists():
               readme.write_text(readme.read_text().replace("(v0.6.0)", "(v0.7.0)"))
