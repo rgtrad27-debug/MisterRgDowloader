@@ -224,6 +224,31 @@ jobs:
                   "import kotlinx.coroutines.Dispatchers\nimport kotlinx.coroutines.launch\nimport kotlinx.coroutines.withContext", 1)
           browser.write_text(source)
 
+          # Always open the format picker from the main video button. Never let
+          # the automatic "best" selector fall back to an audio-only MP3 choice.
+          js = Path("app/src/main/assets/mdm.js")
+          if js.exists():
+              j = js.read_text()
+              j = j.replace('document.title, false);', 'document.title, true);', 1)
+              js.write_text(j)
+
+          sheets = base / "Sheets.kt"
+          source = sheets.read_text()
+          source = source.replace("if (vs.isEmpty()) return lk.choices.firstOrNull()", "if (vs.isEmpty()) return null", 1)
+          source = source.replace('else -> VideoSheet.best(lk)?.let { VideoSheet.start(ctx, this@BrowserFragment, lk, it, page, null, null) }',
+                                  'else -> VideoSheet.show(this@BrowserFragment, lk, page, time)', 1)
+          sheets.write_text(source)
+
+          # A video URL must go through format discovery; only direct audio
+          # files may be sent straight to the downloader.
+          browser = base / "BrowserFragment.kt"
+          source = browser.read_text()
+          source = source.replace('if (!menu && (kind == "video" || kind == "audio"))',
+                                  'if (!menu && kind == "audio")', 1)
+          source = source.replace('else VideoSheet.best(fallback)?.let {\n                            VideoSheet.start(ctx, this@BrowserFragment, fallback, it, page, null, null)\n                        }',
+                                  'else VideoSheet.show(this@BrowserFragment, fallback, page, time)', 1)
+          browser.write_text(source)
+
           readme = Path("README.md")
           if readme.exists():
               readme.write_text(readme.read_text().replace("(v0.6.0)", "(v0.7.0)"))
