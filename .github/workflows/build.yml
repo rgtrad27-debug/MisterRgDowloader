@@ -1,4 +1,4 @@
-name: Build APK
+name: Build Mister RG Downloader APK
 
 on:
   workflow_dispatch:
@@ -25,12 +25,112 @@ jobs:
           test -f MisterDownload_Android_Projeto.zip
           unzip -o MisterDownload_Android_Projeto.zip -x ".github/workflows/build.yml" -d .
 
-      - name: Apply Kotlin compilation fixes
+      - name: Update app name, video engine and quality selectors
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import zipfile
 
+          root = Path(".")
           base = Path("app/src/main/java/com/misterdownload/android")
+
+          # Keep the product name consistent throughout the app.
+          for p in root.rglob("*"):
+              if not p.is_file() or p.suffix not in {".kt", ".xml", ".md", ".kts"}:
+                  continue
+              try:
+                  s = p.read_text()
+              except UnicodeDecodeError:
+                  continue
+              s = s.replace("Mister Download Manager", "Mister RG Downloader")
+              s = s.replace("Mister Download", "Mister RG Downloader")
+              s = s.replace("MisterDownload", "MisterRGDownloader")
+              p.write_text(s)
+
+          manifest = Path("app/src/main/AndroidManifest.xml")
+          s = manifest.read_text().replace('android:label="Mister RG Downloader"', 'android:label="Mister RG Downloader"')
+          manifest.write_text(s)
+
+          gradle = Path("app/build.gradle.kts")
+          s = gradle.read_text()
+          s = s.replace("versionCode = 1", "versionCode = 2")
+          s = s.replace('versionName = "0.6.0-android"', 'versionName = "0.7.0-android"')
+          s = s.replace("youtubedl-android:library:0.17.4", "youtubedl-android:library:0.18.1")
+          s = s.replace("youtubedl-android:ffmpeg:0.17.4", "youtubedl-android:ffmpeg:0.18.1")
+          gradle.write_text(s)
+
+          # Prefer the exact format IDs returned by yt-dlp. Generic height/codec
+          # selectors can resolve to unavailable formats and make quality choices fail.
+          media = base / "Media.kt"
+          source = media.read_text()
+          old = '''        // video lines: one per height and codec
+          val groups = fs.filter { it.v != "none" && it.v.isNotEmpty() && it.h > 0 }.groupBy { Pair(it.h, it.v.substringBefore('.')) }
+          for ((key, list) in groups.entries.sortedWith(compareBy<Map.Entry<Pair<Int, String>, List<VF>>>({ -it.key.first }, { it.key.second }))) {
+              val (h, prefix) = key
+              val fam = family(prefix)
+              val vSize = list.maxOf { it.size }
+              val muxed = list.any { it.a != "none" }
+              val total = if (muxed) vSize else vSize + (bestAudio?.size ?: 0)
+              val compat = prefix.startsWith("avc1") || prefix.startsWith("h264")
+              val sel = if (compat)
+                  "bv*[height=$h][vcodec^=$prefix]+ba[ext=m4a]/bv*[height=$h][vcodec^=$prefix]+ba/b[height=$h][vcodec^=$prefix]"
+              else "bv*[height=$h][vcodec^=$prefix]+ba/b[height=$h][vcodec^=$prefix]"
+              val merge = if (compat) "mp4" else "mkv"
+              choices += Choice("${h}p", sel, false, false, merge.uppercase(), fam, total, compat, h, JSONObject().put("merge", merge))
+              choices += Choice("${h}p", "bv[height=$h][vcodec^=$prefix]/bv*[height=$h][vcodec^=$prefix]", false, true,
+                  list.first().ext.uppercase(), fam, vSize, false, h)
+          }
+          '''
+          new = '''        // One entry per resolution/codec. Use the exact format IDs yt-dlp reported.
+          val groups = fs.filter { it.v != "none" && it.v.isNotEmpty() && it.h > 0 }
+              .groupBy { Pair(it.h, it.v.substringBefore('.')) }
+          for ((key, list) in groups.entries.sortedWith(compareBy<Map.Entry<Pair<Int, String>, List<VF>>>({ -it.key.first }, { it.key.second }))) {
+              val (h, prefix) = key
+              val fam = family(prefix)
+              val muxed = list.filter { it.a != "none" && it.a.isNotEmpty() }.maxByOrNull { it.size }
+              val videoOnly = list.filter { it.a == "none" || it.a.isEmpty() }.maxByOrNull { it.size }
+              val compat = prefix.startsWith("avc1") || prefix.startsWith("h264")
+              val merge = if (compat) "mp4" else "mkv"
+              val videoId = videoOnly?.id
+              val selector = when {
+                  muxed != null && videoId != null -> "${muxed.id}/${videoId}+ba"
+                  muxed != null -> muxed.id
+                  videoId != null -> "$videoId+ba/$videoId"
+                  else -> list.maxByOrNull { it.size }?.id ?: continue
+              }
+              val size = if (muxed != null) muxed.size else (videoOnly?.size ?: 0L) + (bestAudio?.size ?: 0L)
+              val extension = if (muxed != null) muxed.ext.ifBlank { "mp4" } else merge
+              val opts = if (muxed == null) JSONObject().put("merge", merge) else JSONObject()
+              choices += Choice("${h}p", selector, false, false, extension.uppercase(), fam, size, compat, h, opts)
+              if (videoOnly != null) choices += Choice("${h}p", videoOnly.id, false, true,
+                  videoOnly.ext.uppercase(), fam, videoOnly.size, false, h)
+          }
+          '''
+          if old not in source:
+              raise SystemExit("Expected video quality parser block not found; refusing to patch an unknown source.")
+          media.write_text(source.replace(old, new, 1))
+
+          # More resilient yt-dlp extraction and fragmented-stream retries.
+          engine = base / "Engine.kt"
+          source = engine.read_text()
+          source = source.replace('Environment.DIRECTORY_DOWNLOADS + "/MisterRGDownloader"',
+                                  'Environment.DIRECTORY_DOWNLOADS + "/Mister RG Downloader"')
+          source = source.replace('''          req.addOption("--newline")
+                  req.addOption("--no-mtime")''',
+                                  '''          req.addOption("--newline")
+                  req.addOption("--no-mtime")
+                  req.addOption("--no-warnings")
+                  req.addOption("--extractor-retries", "3")
+                  req.addOption("--fragment-retries", "5")''')
+          if "d.seg[i] += k" in source:
+              source = source.replace("d.seg[i] += k", "d.seg[i] += k.toLong()", 1)
+          engine.write_text(source)
+
+          readme = Path("README.md")
+          if readme.exists():
+              readme.write_text(readme.read_text().replace("(v0.6.0)", "(v0.7.0)"))
+
+          # Keep the Kotlin ViewHolder declaration compatible with the current compiler.
           downloads = base / "DownloadsFragment.kt"
           lines = downloads.read_text().splitlines()
           adapter_index = next((i for i, line in enumerate(lines) if "private inner class Adapter :" in line), None)
@@ -42,13 +142,20 @@ jobs:
           vh_line = lines.pop(vh_index).replace("        class VH(", "    private class VH(", 1)
           lines.insert(adapter_index, vh_line)
           lines[adapter_index + 1] = lines[adapter_index + 1].replace("RecyclerView.Adapter<Adapter.VH>()", "RecyclerView.Adapter<VH>()", 1)
-          downloads.write_text("\n".join(lines) + "\n")
+          downloads.write_text("\\n".join(lines) + "\\n")
 
-          engine = base / "Engine.kt"
-          source = engine.read_text()
-          if "d.seg[i] += k" not in source:
-              raise SystemExit("Segment counter expression not found.")
-          engine.write_text(source.replace("d.seg[i] += k", "d.seg[i] += k.toLong()", 1))
+          # Publish a reproducible source archive alongside the APK.
+          source_zip = Path("Mister-RG-Downloader_Android_Projeto.zip")
+          include = ["app", "gradle", "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "README.md"]
+          with zipfile.ZipFile(source_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+              for item in include:
+                  path = Path(item)
+                  if path.is_dir():
+                      for f in sorted(path.rglob("*")):
+                          if f.is_file() and "build" not in f.parts and ".gradle" not in f.parts:
+                              z.write(f, f.as_posix())
+                  elif path.is_file():
+                      z.write(path, path.as_posix())
           PY
 
       - name: Set up Java 17
@@ -80,8 +187,16 @@ jobs:
       - name: Publish debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: MisterDownload-debug-apk
+          name: Mister-RG-Downloader-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish updated Android source
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mister-RG-Downloader-source
+          path: Mister-RG-Downloader_Android_Projeto.zip
           if-no-files-found: error
           retention-days: 14
 
@@ -89,7 +204,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: MisterDownload-build-logs
+          name: Mister-RG-Downloader-build-logs
           path: build.log
           if-no-files-found: ignore
           retention-days: 7
