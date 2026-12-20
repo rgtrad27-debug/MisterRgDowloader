@@ -61,6 +61,7 @@ jobs:
 
           # Prefer exact yt-dlp format IDs over reconstructed height/codec selectors.
           import re
+          import textwrap
           new_quality_block = """// One entry per resolution/codec. Use the exact format IDs yt-dlp reported.
           val groups = fs.filter { it.v != "none" && it.v.isNotEmpty() && it.h > 0 }
               .groupBy { Pair(it.h, it.v.substringBefore('.')) }
@@ -86,8 +87,9 @@ jobs:
                   videoOnly.ext.uppercase(), fam, videoOnly.size, false, h)
           }
           """
-          pattern = r"        // video lines: one per height and codec\\n.*?        }\\n"
-          patched, count = re.subn(pattern, "        " + new_quality_block.replace("\\n", "\\n        ").rstrip() + "\\n", source, count=1, flags=re.S)
+          new_quality_block = textwrap.indent(new_quality_block, "        ")
+          pattern = r"        // video lines: one per height and codec\n.*?        }\n"
+          patched, count = re.subn(pattern, new_quality_block + "\n", source, count=1, flags=re.S)
           if count != 1:
               raise SystemExit("Expected video quality parser block not found; refusing to patch an unknown source.")
           media.write_text(patched)
