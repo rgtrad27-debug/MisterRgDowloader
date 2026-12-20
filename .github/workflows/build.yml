@@ -164,17 +164,13 @@ jobs:
           # unprotected HLS/DASH manifests captured by the browser.
           browser = base / "BrowserFragment.kt"
           source = browser.read_text()
-          old_video = """            } catch (e: Exception) {
-                if (src.startsWith("http") && (kind == "hls" || kind == "dash")) {
-                    Send.go(ctx, Engine.Req(src, referer = page, ua = uaString, cookies = ck, kind = "ytdlp", fmt = "bv*+ba/b", name = mediaName(src, title, "hls")))
-                } else ctx.toast(e.message ?: t("Could not look it up", "Não foi possível buscar"))
-            }"""
+          import re
           new_video = """            } catch (e: Exception) {
                 val candidates = mutableListOf<String>()
                 val srcItem = media.firstOrNull { it.url == src }
                 if (src.startsWith("http") && (kind == "hls" || kind == "dash") && srcItem?.protectedStream != true)
                     candidates.add(src)
-                val manifests = media.filter { it.kind == "hls" || it.kind == "dash" }
+                val manifests = media.filter { it.kind == "hls" || it.kind == "dash }
                     .sortedBy { if (it.live) 1 else 0 }.take(3)
                 for (m in manifests) {
                     if (!m.probed) withContext(Dispatchers.IO) {
@@ -217,11 +213,15 @@ jobs:
                     ctx.toast(message)
                 }
             }"""
-          if old_video in source:
-              source = source.replace(old_video, new_video, 1)
-              source = source.replace("import kotlinx.coroutines.launch", "import kotlinx.coroutines.Dispatchers\nimport kotlinx.coroutines.launch\nimport kotlinx.coroutines.withContext", 1)
-          elif "val manifests = media.filter" not in source:
-              raise SystemExit("Could not locate the video lookup fallback in BrowserFragment.kt")
+          new_video = textwrap.indent(new_video, "            ").lstrip()
+          pattern = r"(val lk = Video\\.lookup\\(page, page, uaString, ck\\).*?)(            } catch \\(e: Exception\\) \\{.*?\\n            })"
+          patched, count = re.subn(pattern, lambda m: m.group(1) + new_video, source, count=1, flags=re.S)
+          if count != 1:
+              raise SystemExit("Could not locate the video lookup catch block in BrowserFragment.kt")
+          source = patched
+          if "import kotlinx.coroutines.Dispatchers" not in source:
+              source = source.replace("import kotlinx.coroutines.launch",
+                  "import kotlinx.coroutines.Dispatchers\\nimport kotlinx.coroutines.launch\\nimport kotlinx.coroutines.withContext", 1)
           browser.write_text(source)
 
           readme = Path("README.md")
