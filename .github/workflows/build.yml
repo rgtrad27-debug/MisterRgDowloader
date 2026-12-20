@@ -160,6 +160,70 @@ jobs:
               raise SystemExit("Could not find video/audio tab controls in Sheets.kt")
           sheets.write_text(source)
 
+          # If the page itself has no yt-dlp extractor, try the page's own
+          # unprotected HLS/DASH manifests captured by the browser.
+          browser = base / "BrowserFragment.kt"
+          source = browser.read_text()
+          old_video = """            } catch (e: Exception) {
+                if (src.startsWith("http") && (kind == "hls" || kind == "dash")) {
+                    Send.go(ctx, Engine.Req(src, referer = page, ua = uaString, cookies = ck, kind = "ytdlp", fmt = "bv*+ba/b", name = mediaName(src, title, "hls")))
+                } else ctx.toast(e.message ?: t("Could not look it up", "Não foi possível buscar"))
+            }"""
+          new_video = """            } catch (e: Exception) {
+                val candidates = mutableListOf<String>()
+                val srcItem = media.firstOrNull { it.url == src }
+                if (src.startsWith("http") && (kind == "hls" || kind == "dash") && srcItem?.protectedStream != true)
+                    candidates.add(src)
+                val manifests = media.filter { it.kind == "hls" || it.kind == "dash" }
+                    .sortedBy { if (it.live) 1 else 0 }.take(3)
+                for (m in manifests) {
+                    if (!m.probed) withContext(Dispatchers.IO) {
+                        Sniffer.probe(m, page, uaString, cookies(m.url) ?: ck)
+                    }
+                    if (!m.protectedStream && !candidates.contains(m.url)) candidates.add(m.url)
+                }
+                var fallbackError: Exception? = null
+                var handled = false
+                for (manifest in candidates) {
+                    try {
+                        val manifestCookies = cookies(manifest) ?: ck
+                        val fallback = Video.lookup(manifest, page, uaString, manifestCookies)
+                        if (fallback.playlist.isNotEmpty()) {
+                            LinkGrabber.show(ctx, fallback.playlist.map { it.second }, page, uaString,
+                                fallback.playlist.map { it.first }) { cookies(it) }
+                            handled = true
+                            break
+                        }
+                        if (fallback.choices.isEmpty()) {
+                            fallbackError = IllegalStateException(t("No downloadable formats were found in the stream.",
+                                "Nenhum formato baixável foi encontrado no fluxo."))
+                            continue
+                        }
+                        if (menu) VideoSheet.show(this@BrowserFragment, fallback, page, time)
+                        else VideoSheet.best(fallback)?.let {
+                            VideoSheet.start(ctx, this@BrowserFragment, fallback, it, page, null, null)
+                        }
+                        handled = true
+                        break
+                    } catch (fallback: Exception) {
+                        fallbackError = fallback
+                    }
+                }
+                if (!handled) {
+                    val message = if (candidates.isEmpty())
+                        t("This site did not expose a downloadable, unprotected video stream. It may use DRM or an unsupported player.",
+                          "Este site não disponibilizou um fluxo de vídeo baixável e sem proteção. Ele pode usar DRM ou um player não compatível.")
+                    else fallbackError?.message ?: e.message ?: t("Could not look it up", "Não foi possível buscar")
+                    ctx.toast(message)
+                }
+            }"""
+          if old_video in source:
+              source = source.replace(old_video, new_video, 1)
+              source = source.replace("import kotlinx.coroutines.launch", "import kotlinx.coroutines.Dispatchers\nimport kotlinx.coroutines.launch\nimport kotlinx.coroutines.withContext", 1)
+          elif "val manifests = media.filter { it.kind == \\"hls\\" || it.kind == \\"dash\\" }" not in source:
+              raise SystemExit("Could not locate the video lookup fallback in BrowserFragment.kt")
+          browser.write_text(source)
+
           readme = Path("README.md")
           if readme.exists():
               readme.write_text(readme.read_text().replace("(v0.6.0)", "(v0.7.0)"))
