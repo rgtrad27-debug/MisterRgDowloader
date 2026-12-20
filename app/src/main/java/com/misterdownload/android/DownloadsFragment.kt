@@ -27,6 +27,11 @@ class DownloadsFragment : Fragment() {
         val progress: Int, val local: Dl?,
     )
 
+    private class DownloadViewHolder(
+        val box: LinearLayout, val name: TextView, val sub: TextView,
+        val bar: ProgressBar, val primary: Button, val more: Button,
+    ) : RecyclerView.ViewHolder(box)
+
     private var filter = "all"
     private var search = ""
     private lateinit var adapter: Adapter
@@ -167,12 +172,11 @@ class DownloadsFragment : Fragment() {
         }
     }
 
-    private inner class Adapter : RecyclerView.Adapter<Adapter.VH>() {
+    private inner class Adapter : RecyclerView.Adapter<DownloadViewHolder>() {
         private var rows: List<Row> = emptyList()
         fun submit(r: List<Row>) { rows = r; notifyDataSetChanged() }
-        class VH(val box: LinearLayout, val name: TextView, val sub: TextView, val bar: ProgressBar, val primary: Button, val more: Button) : RecyclerView.ViewHolder(box)
 
-        override fun onCreateViewHolder(p: ViewGroup, viewType: Int): VH {
+        override fun onCreateViewHolder(p: ViewGroup, viewType: Int): DownloadViewHolder {
             val c = p.context
             val box = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(c.dp(14), c.dp(8), c.dp(6), c.dp(8))
                 layoutParams = RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT) }
@@ -184,12 +188,12 @@ class DownloadsFragment : Fragment() {
             val primary = c.button("") {}.apply { minWidth = 0; minimumWidth = 0 }
             val more = c.button("⋯") {}.apply { minWidth = 0; minimumWidth = 0 }
             box.addView(col, lp(0, weight = 1f)); box.addView(primary); box.addView(more)
-            return VH(box, name, sub, bar, primary, more)
+            return DownloadViewHolder(box, name, sub, bar, primary, more)
         }
 
         override fun getItemCount() = rows.size
 
-        override fun onBindViewHolder(h: VH, pos: Int) {
+        override fun onBindViewHolder(h: DownloadViewHolder, pos: Int) {
             val r = rows[pos]; val ctx = h.box.context; val d = r.local
             h.name.text = r.file.ifBlank { r.url }
             h.sub.text = r.status
