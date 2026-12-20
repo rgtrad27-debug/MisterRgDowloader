@@ -60,6 +60,8 @@ jobs:
           gradle.write_text(s)
 
           # Prefer exact yt-dlp format IDs over reconstructed height/codec selectors.
+          media = base / "Media.kt"
+          source = media.read_text()
           import re
           import textwrap
           new_quality_block = """// One entry per resolution/codec. Use the exact format IDs yt-dlp reported.
@@ -100,7 +102,7 @@ jobs:
           source = source.replace('Environment.DIRECTORY_DOWNLOADS + "/MisterRGDownloader"',
                                   'Environment.DIRECTORY_DOWNLOADS + "/Mister RG Downloader"')
           source = source.replace('        req.addOption("--no-mtime")',
-                                  '        req.addOption("--no-mtime")\\n        req.addOption("--no-warnings")\\n        req.addOption("--extractor-retries", "3")\\n        req.addOption("--fragment-retries", "5")')
+                                  '        req.addOption("--no-mtime")\n        req.addOption("--no-warnings")\n        req.addOption("--extractor-retries", "3")\n        req.addOption("--fragment-retries", "5")')
           if "d.seg[i] += k" in source:
               source = source.replace("d.seg[i] += k", "d.seg[i] += k.toLong()", 1)
           engine.write_text(source)
