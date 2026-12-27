@@ -16,6 +16,7 @@ import android.widget.ScrollView
 import androidx.appcompat.widget.SwitchCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
+import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -131,6 +132,35 @@ class SettingsFragment : Fragment() {
             Engine.ytError != null -> t("Video engine failed: ${Engine.ytError}", "Motor de vídeo falhou: ${Engine.ytError}")
             else -> t("Video engine (yt-dlp + FFmpeg): starting…", "Motor de vídeo (yt-dlp + FFmpeg): iniciando…") }
         box.addView(ctx.label(yt, 12f))
+        // sites change often; the bundled yt-dlp can update itself in place
+        val updateBtn = ctx.button(t("Update yt-dlp (video/music engine)", "Atualizar o yt-dlp (motor de vídeo/música)")) {}
+        updateBtn.setOnClickListener {
+            if (!Engine.ytReady) {
+                ctx.toast(t("The engine is still starting. Try again in a moment.", "O motor ainda está iniciando. Tente de novo em instantes."))
+                return@setOnClickListener
+            }
+            updateBtn.isEnabled = false
+            updateBtn.text = t("Updating…", "Atualizando…")
+            lifecycleScope.launch {
+                val msg = try {
+                    val status = withContext(Dispatchers.IO) {
+                        YoutubeDL.getInstance().updateYoutubeDL(ctx.applicationContext, YoutubeDL.UpdateChannel.STABLE)
+                    }
+                    when (status) {
+                        YoutubeDL.UpdateStatus.DONE ->
+                            t("yt-dlp updated. Newer sites should work now.", "yt-dlp atualizado. Sites mais novos devem funcionar agora.")
+                        YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE ->
+                            t("yt-dlp is already up to date.", "O yt-dlp já está atualizado.")
+                        else -> t("yt-dlp update: $status", "Atualização do yt-dlp: $status")
+                    }
+                } catch (e: Exception) {
+                    t("Couldn't update yt-dlp: ${e.message}", "Não consegui atualizar o yt-dlp: ${e.message}")
+                }
+                ctx.toast(msg)
+                build()
+            }
+        }
+        box.addView(updateBtn)
         box.addView(ctx.button(t("Help", "Ajuda")) {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://misterdownloadmanager.com/help/browser-help.html")))
         })
