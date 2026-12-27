@@ -24,8 +24,8 @@ class MediaItem(val url: String, val kind: String, val page: String?) {
 }
 
 object Sniffer {
-    private val AUDIO = setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac", "weba")
-    private val VIDEO = setOf("mp4", "webm", "m4v", "mov", "mkv", "flv", "avi", "mpg", "mpeg", "3gp")
+    private val AUDIO = setOf("mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "weba", "mka", "aif", "aiff", "wma", "mp2", "spx", "amr")
+    private val VIDEO = setOf("mp4", "webm", "m4v", "mov", "mkv", "flv", "avi", "mpg", "mpeg", "3gp", "3g2", "wmv", "ogv", "m2v")
 
     /** video | audio | hls | dash | sub | null (not media) */
     fun kindOf(url: String): String? {
@@ -38,8 +38,8 @@ object Sniffer {
             ext in VIDEO -> "video"
             ext in AUDIO -> "audio"
             ext == "vtt" || ext == "srt" -> "sub"
-            Regex("[?&]mime=video").containsMatchIn(url) -> "video"
-            Regex("[?&]mime=audio").containsMatchIn(url) -> "audio"
+            Regex("[?&]mime=video(%2f|/|&|$)", RegexOption.IGNORE_CASE).containsMatchIn(url) -> "video"
+            Regex("[?&]mime=audio(%2f|/|&|$)", RegexOption.IGNORE_CASE).containsMatchIn(url) -> "audio"
             else -> null
         }
     }
@@ -99,6 +99,7 @@ object Video {
             val pid = "look-" + System.nanoTime()
             val req = YoutubeDLRequest(url)
             req.addOption("--dump-single-json"); req.addOption("--no-warnings"); req.addOption("--no-playlist"); req.addOption("--flat-playlist")
+            req.addOption("--socket-timeout", "30"); req.addOption("--geo-bypass"); req.addOption("--retries", "3")
             referer?.let { req.addOption("--referer", it) }
             ua?.let { req.addOption("--user-agent", it) }
             cookies?.let { req.addOption("--add-header", "Cookie:$it") }
