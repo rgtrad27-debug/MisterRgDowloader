@@ -11,8 +11,8 @@ android {
         applicationId = "com.misterdownload.android"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.6.0-android"
+        versionCode = 2
+        versionName = "0.7.0-android"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     buildTypes {
@@ -23,7 +23,19 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    packaging { jniLibs { useLegacyPackaging = true } }
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+        // Kotlin Multiplatform linkdata from AndroidX jars; not used on Android
+        resources {
+            excludes += setOf(
+                "commonMain/**", "nonJvmMain/**", "nativeMain/**", "jsMain/**",
+                "wasmMain/**", "appleMain/**", "linuxMain/**", "mingwMain/**",
+                "iosMain/**", "macosMain/**", "tvosMain/**", "watchosMain/**",
+                "androidNativeMain/**",
+                "META-INF/kotlin-project-structure-metadata.json",
+            )
+        }
+    }
 }
 
 dependencies {
