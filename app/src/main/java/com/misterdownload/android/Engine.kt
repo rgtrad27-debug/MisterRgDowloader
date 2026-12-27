@@ -117,7 +117,7 @@ object Engine {
     private fun isDirectMediaUrl(raw: String): Boolean {
         val path = try { URI(raw).path?.lowercase().orEmpty() } catch (_: Exception) { raw.substringBefore('#').substringBefore('?').lowercase() }
         val ext = path.substringAfterLast('.', "")
-        return ext in setOf("mp4", "m4v", "mov", "webm", "mkv", "avi", "wmv", "flv", "mpg", "mpeg", "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "pdf", "zip", "rar", "7z", "apk")
+        return ext in setOf("mp4", "m4v", "mov", "webm", "mkv", "avi", "wmv", "flv", "mpg", "mpeg", "3gp", "mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "opus", "weba", "mka", "aif", "aiff", "wma", "pdf", "zip", "rar", "7z", "apk")
     }
 
     /** Translate common storage XML errors into actionable messages without hiding the HTTP status. */
@@ -141,7 +141,10 @@ object Engine {
 
     fun add(r: Req): Dl {
         val cleanUrl = requestUrl(r.url)
-        val actualKind = if (isDirectMediaUrl(cleanUrl)) "http" else r.kind
+        // direct files go through the fast HTTP engine — unless an MP3
+        // conversion was asked for, which only yt-dlp + FFmpeg can do
+        val wantsMp3 = try { JSONObject(r.extra ?: "{}").optBoolean("audioMp3") } catch (_: Exception) { false }
+        val actualKind = if (isDirectMediaUrl(cleanUrl) && !wantsMp3) "http" else r.kind
         val d = Dl(
             Store.nextId(), cleanUrl, r.name?.let { sanitize(it) } ?: guessName(cleanUrl, r.disposition, r.mime),
             size = r.size, referer = r.referer, ua = r.ua, cookies = r.cookies, kind = actualKind,
@@ -292,7 +295,7 @@ object Engine {
                                 if (k < 0) break
                                 ch.write(ByteBuffer.wrap(buf, 0, k), pos)
                                 pos += k
-                                d.seg[i] = d.seg[i] + k.toLong()
+                                d.seg[i] = d.seg[i] + k
                                 d.done = d.seg.sum()
                             }
                         }
@@ -320,8 +323,23 @@ object Engine {
         req.addOption("--no-playlist")
         req.addOption("--newline")
         req.addOption("--no-mtime")
+        // robustness for flaky sites/streams (certificates are still checked)
+        req.addOption("--retries", "10")
+        req.addOption("--fragment-retries", "10")
+        req.addOption("--concurrent-fragments", "4")
+        req.addOption("--socket-timeout", "30")
+        req.addOption("--geo-bypass")
         d.fmt?.let { req.addOption("-f", it) }
-        if (o.optBoolean("audioMp3")) { req.addOption("-x"); req.addOption("--audio-format", "mp3") }
+        if (o.optBoolean("audioMp3")) {
+            req.addOption("-x")
+            req.addOption("--audio-format", "mp3")
+            req.addOption("--audio-quality", "0")          // best VBR quality
+            req.addOption("--embed-metadata")              // artist/title/album tags
+            req.addOption("--embed-thumbnail")             // cover art
+            req.addOption("--convert-thumbnails", "jpg")   // MP3 covers need jpg/png
+        } else if (o.optBoolean("embedMetadata")) {
+            req.addOption("--embed-metadata")
+        }
         o.optString("merge").takeIf { it.isNotBlank() }?.let { req.addOption("--merge-output-format", it) }
         o.optString("subs").takeIf { it.isNotBlank() }?.let {
             req.addOption("--write-subs"); req.addOption("--write-auto-subs"); req.addOption("--sub-langs", it); req.addOption("--embed-subs")
