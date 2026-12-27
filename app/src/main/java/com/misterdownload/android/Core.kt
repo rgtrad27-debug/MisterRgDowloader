@@ -47,7 +47,7 @@ object Settings {
     const val DEFAULT_TYPES =
         "*.zip *.rar *.7z *.tar *.gz *.bz2 *.xz *.iso *.img *.exe *.msi *.apk *.apks *.xapk *.dmg *.deb *.rpm " +
         "*.pdf *.doc *.docx *.xls *.xlsx *.ppt *.pptx *.epub *.mp3 *.m4a *.aac *.flac *.wav *.ogg *.opus " +
-        "*.mp4 *.mkv *.avi *.mov *.wmv *.webm *.m4v *.flv *.mpg *.mpeg *.torrent"
+        "*.mp4 *.mkv *.avi *.mov *.wmv *.webm *.m4v *.flv *.mpg *.mpeg *.3gp *.weba *.mka *.aif *.aiff *.wma *.torrent"
 
     private lateinit var sp: SharedPreferences
     fun init(c: Context) { sp = c.getSharedPreferences("mdm", Context.MODE_PRIVATE) }
@@ -115,6 +115,14 @@ object Settings {
     var connections: Int
         get() = sp.getInt("conns", 4)
         set(v) = put("conns", v.coerceIn(1, 16))
+    /** Music tab: the user's own AudD token for recognizing songs (kept only on this phone) */
+    var auddToken: String
+        get() = sp.getString("auddToken", "") ?: ""
+        set(v) = put("auddToken", v)
+    /** Music tab: last recognized songs, a JSON array (newest first) */
+    var recognizedHistory: String
+        get() = sp.getString("recognized", "[]") ?: "[]"
+        set(v) = put("recognized", v)
 
     /** Sites paused for this run only ("Pause on <site>": until turned off or the app closes). */
     val pausedSites = mutableSetOf<String>()
